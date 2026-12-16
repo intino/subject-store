@@ -1,6 +1,5 @@
 package systems.intino.datamarts.subjectstore;
 
-import systems.intino.datamarts.subjectstore.helpers.SubjectQueryParser;
 import systems.intino.datamarts.subjectstore.model.Triples;
 import systems.intino.datamarts.subjectstore.io.triples.DumpTriples;
 import systems.intino.datamarts.subjectstore.model.*;
@@ -12,8 +11,6 @@ import systems.intino.datamarts.subjectstore.pools.StringPool;
 
 import java.io.*;
 import java.util.*;
-import java.util.function.Predicate;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static systems.intino.datamarts.subjectstore.model.Journal.Transaction.Type.*;
@@ -64,148 +61,15 @@ public class SubjectIndex {
 	}
 
 	public SubjectQuery query(String query) {
-		return new SubjectQueryParser(this).parse(query);
+		return query().filter(query);
 	}
 
 	public SubjectQuery query() {
-		return new SubjectQuery() {
-			private final SubjectQuery This = this;
-			private final Sorting sorting = new Sorting();
-			private final List<Predicate<Integer>> conditions = new ArrayList<>();
+		return query(true);
+	}
 
-			@Override
-			public int size() {
-				return (int) stream().count();
-			}
-
-			@Override
-			public boolean isEmpty() {
-				return stream().findAny().isEmpty();
-			}
-
-			@Override
-			public Subject first() {
-				return stream().findFirst().orElse(null);
-			}
-
-			@Override
-			public Stream<Subject> stream() {
-				return candidates()
-						.mapToObj(this::subject)
-						.sorted(sorting::sort);
-			}
-
-			@Override
-			public List<Subject> collect() {
-				return stream().toList();
-			}
-
-			@Override
-			public SubjectQuery nameStartsWith(String value) {
-				conditions.add(id-> subject(id).name().startsWith(value));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery nameContains(String value) {
-				conditions.add(id-> subject(id).name().contains(value));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery nameEndsWith(String value) {
-				conditions.add(id-> subject(id).name().endsWith(value));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isType(String type) {
-				conditions.add(id-> subject(id).is(type));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isRoot() {
-				conditions.add(id -> subject(id).isRoot());
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isChildOf(String identifier) {
-				conditions.add(id -> subject(id).isChildOf(identifier));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isUnderOf(String identifier) {
-				conditions.add(id -> subject(id).isUnderOf(identifier));
-				return this;
-			}
-
-			private Subject subject(int id) {
-				return open(id);
-			}
-
-			@Override
-			public SubjectQuery orderBy(String tag, Comparator<String> comparator) {
-				sorting.add(tag, comparator);
-				return this;
-			}
-
-			@Override
-			public AttributeFilter where(String tag) {
-				return where(termHas(tag));
-			}
-
-			private List<Integer> termHas(String tag) {
-				return termPool.ids(s -> Term.of(s).is(tag));
-			}
-
-			private AttributeFilter where(List<Integer> terms) {
-				return new AttributeFilter() {
-
-					@Override
-					public SubjectQuery satisfy(Predicate<String> predicate) {
-						List<Integer> selection = termsThat(predicate);
-						if (selection.isEmpty()) return SubjectQuery.Empty;
-						Set<Integer> subjects = subjectWith(selection);
-						conditions.add(subjects::contains);
-						return This;
-					}
-
-					private List<Integer> termsThat(Predicate<String> predicate) {
-						List<Integer> result = new ArrayList<>();
-						for (int term : terms)
-							if (predicate.test(term(term).value()))
-								result.add(term);
-						return result;
-					}
-
-					private Set<Integer> subjectWith(List<Integer> terms) {
-						Set<Integer> subjects = new HashSet<>();
-						for (int term : terms)
-							subjects.addAll(linkPool.subjectsWith(term));
-						return subjects;
-					}
-
-				};
-			}
-
-			private IntStream candidates() {
-				return subjectsWith(conditions());
-			}
-
-			private IntStream subjectsWith(Predicate<Integer> conditions) {
-				return IntStream.range(0, subjectPool.size())
-						.filter(s -> subjectPool.get(s) != null)
-						.filter(conditions::test);
-			}
-
-			private Predicate<Integer> conditions() {
-				return conditions.stream().reduce(x -> true, Predicate::and);
-			}
-
-		};
+	private SubjectQuery query(boolean global) {
+		return SubjectQueryEngine.indexed(subjectPool, termPool, linkPool, global, this::open);
 	}
 
 	public Subject create(String name, String type) {
@@ -317,6 +181,14 @@ public class SubjectIndex {
 		return this::tripleIterator;
 	}
 
+	public Journal.Batch openJournalBatch() {
+		return journal.openJournalBatch();
+	}
+
+	FileJournal journal() {
+		return journal;
+	}
+
 	public void dump(OutputStream os) throws IOException {
 		for (Triple triple : triples()) {
 			String str = triple.toString() + '\n';
@@ -373,6 +245,11 @@ public class SubjectIndex {
 
 	private Context createContext() {
 		return new Context() {
+
+			@Override
+			public SubjectQuery queryChildren(Subject subject) {
+				return query(false).isChildOf(subject);
+			}
 
 			@Override
 			public List<Subject> children(Subject subject) {

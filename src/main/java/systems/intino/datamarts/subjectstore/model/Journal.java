@@ -6,6 +6,7 @@ import systems.intino.datamarts.subjectstore.model.journals.StringJournal;
 import systems.intino.datamarts.subjectstore.model.journals.StringJournalBuilder;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.List;
 
 public interface Journal {
@@ -26,6 +27,11 @@ public interface Journal {
 	}
 
 	void add(Transaction transaction);
+
+	interface Batch extends AutoCloseable {
+		@Override
+		void close() throws IOException;
+	}
 
 	interface Builder {
 		Journal to(List<Term> terms);

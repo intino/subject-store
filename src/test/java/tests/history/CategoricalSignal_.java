@@ -106,7 +106,8 @@ public class CategoricalSignal_ {
 
 	@Test
 	public void should_segment_sequence_into_yearly_segments() {
-		CategoricalSignal.Raw sequence = new CategoricalSignal.Raw(today(0), today(3650), List.of());
+		Instant start = Instant.parse("2022-01-01T00:00:00Z");
+		CategoricalSignal.Raw sequence = new CategoricalSignal.Raw(start, start.plus(3650, DAYS), List.of());
 		CategoricalSignal[] segments = sequence.segments(Period.ofYears(1));
 		assertThat(segments.length).isEqualTo(10);
 		assertThat(segments[0].duration()).isEqualTo(Duration.ofDays(365));

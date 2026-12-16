@@ -9,7 +9,7 @@ It is designed for applications that need both a flexible data model and a light
 - Lightweight and fast
 - Fluent creation and update API
 - Hierarchical subjects with typed attributes
-- Expressive query interface (`with`, `where`, `matches`, `contains`)
+- Expressive query interface (`isType`, `where`, `equals`, `contains`)
 - Support for time-series historical data per subject
 
 ---
@@ -24,7 +24,7 @@ To use `SubjectStore` in your Java project, add the following dependency to your
 <dependency>
     <groupId>systems.intino.datamarts</groupId>
     <artifactId>subject-store</artifactId>
-    <version>2.2.0</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
@@ -52,19 +52,30 @@ boolean exists = store.has("taj mahal", "building");
 
 Subject building = store.open("eiffel tower", "building");
 
-if (building.has("country")) System.out.println(building + "has country")
-String country = building.get("country")
+if (building.has("country")) System.out.println(building + " has country");
+String country = building.get("country");
 
 List<Term> terms = eiffel.terms(); // List of all index terms
 
 ```
 
-To keep the index efficient and up to date, it is necessary to periodically consolidate the indexed data using the seal() method.
+To consolidate the changes recorded in the journal and save them to index.triples, use the seal() method.
 
 ```java
-String city = eiffel.get("city"); // "Paris"
+store.seal();
 ```
 
+When updating many subjects, you can use openJournalBatch() to keep the journal open between updates. For example, the following code assigns a continent to all buildings in France:
+
+```java
+try (var batch = store.openJournalBatch()) {
+    for (Subject building : store.query("type:building where:country=France").collect())
+        building.update().set("continent", "Europe");
+}
+store.seal();
+```
+
+Each update is recorded as it occurs. Closing the batch leaves the changes in the journal until you call seal(). If you call seal() during a batch, the next update opens a new journal.
 
 ### Managing hierarchical structures
 
@@ -101,7 +112,7 @@ Subject department = store.open("national-museum.building/science.department");
 Children subjects can also be accessed by navigating from their parent:
 
 ```java
-Subject collection = department.open("fossils", "collection")
+Subject collection = department.open("fossils", "collection");
 ```
 
 Additionally, you can navigate upwards in the hierarchy:
@@ -112,56 +123,85 @@ Subject building = collection.parent().parent();
 
 ### Querying subjects
 
-Subjects can also be retrieved using flexible queries based on their indexed attributes. To enable this, you can assign indexing attributes. 
+Subjects can also be retrieved using queries based on their type and indexed attributes. The following examples show how to find a building by city, search by name and sort buildings by year of construction.
 
 ```java
-Subject eiffel = store.subjects()
-        .type("building")
-		.where("city").equals("Paris")
-		.first();
+Subject eiffel = store.query()
+        .isType("building")
+        .where("city").equals("Paris")
+        .first();
 
-List<Subject> towers = store.subjects()
-        .type("building")
-		.where("name").contains("tower")
-		.collect();
+List<Subject> towers = store.query()
+        .isType("building")
+        .where("name").contains("Tower")
+        .collect();
 
-List<Subject> modernBuildings = store.subjects()
-		.type("building")
-		.where("year").satisfy(v -> toNumber(v) > 1900)
-        .orderBy("year", NumericAscending)
-		.collect();
+List<Subject> modernBuildings = store.query()
+        .isType("building")
+        .where("year").greaterThan(1900)
+        .orderBy("year", SubjectQuery.OrderType.NumericAscending)
+        .collect();
 ```
-
 
 Subjects can also be queried using a DSL that combines filters and sorting instructions.
 
 ```java
-Subject newestBuilding = store.subjects("type:building root order:year?num&desc").first();
+Subject newestBuilding = store.query("type:building root order:year?num&desc").first();
 ```
 
 A query string consists of space-separated clauses:
-```
-name:FUNCTION:VALUE type:TYPE [root] [(parent|under):SUBJECT] [where:TAG=VALUE] [order:ORDER]
 
-where
-- FUNCTION: `startsWith`, `contains`, `endsWith` 
-- MODE (optional): `text`, `num`, or `time` (default is `text`)
-- DIRECTION (optional): `asc` or `desc` (default is `asc`)
+```
+[name:FUNCTION:VALUE] [type:TYPE] [root] [(in|under):SUBJECT] [where:TAG=VALUE] [order:TAG?MODE&DIRECTION] [offset:N] [limit:N]
 ```
 
 | Clause    | Description                                  | Example                   |
 |-----------|----------------------------------------------|---------------------------|
-| `name:`   | Filters subjects by name                     | `name:startsWith:#`       |
-| `type:`   | Filters subjects by type                     | `type:building`           |
-| `root`    | Selects only top-level (root) subjects       | `root`                    |
-| `parent:` | Selects subjects whose direct parent matches | `parent:001.zone`         |
-| `under:`  | Selects subjects nested under a given parent | `under:a.module`          |
-| `where:`  | Filters by a tag's exact value               | `where:location=Spain`    |
+| `name:`   | Filters by name using starts, contains or ends | `name:starts:eiffel`    |
+| `type:`   | Selects one or more subject types            | `type:building,monument`  |
+| `root`    | Selects only top-level subjects              | `root`                    |
+| `in:`     | Selects the direct children of a subject     | `in:national-museum.building` |
+| `under:`  | Selects all descendants of a subject         | `under:national-museum.building` |
+| `where:`  | Matches a value, ignoring case               | `where:country=Spain`     |
+|           | Matches any of the given values              | `where:country=Spain,France` |
+|           | Requires all the given values                | `where:material=iron&glass` |
+|           | Excludes subjects with a given value         | `where:country!=Spain`    |
+|           | Selects subjects without a nonempty value    | `where:city=`             |
+|           | Requires at least one nonempty value         | `where:city!=`            |
+|           | Compares numbers or ISO instants using `<`, `<=`, `>` or `>=` | `where:year>=1900` |
 | `order:`  | Sorts alphabetically by name (ascending)     | `order:name`              |
-|           | Sorts alphabetically by name (ascending)     | `order:name?asc`          |
 |           | Sorts numerically by height (ascending)      | `order:height?num`        |
 |           | Sorts by year, newest first                  | `order:year?num&desc`     |
 |           | Sorts by creation time, newest first         | `order:created?time&desc` |
+| `offset:` | Skips the first N results after sorting      | `offset:10`               |
+| `limit:`  | Returns at most N results                    | `limit:10`                |
+
+In the museum example, `in:national-museum.building` selects the two departments. The same query using `under:` also includes the fossil collection.
+
+The sorting mode can be `text`, `num` or `time`, and the direction can be `asc` or `desc`. By default, values are sorted as text in ascending order.
+
+When you specify several `where:` clauses, all of them must match. You can use `|` to specify alternatives. For example, the following query returns up to ten buildings in Paris or Spain built after 1900:
+
+```java
+List<Subject> buildings = store.query("type:building where:(city=Paris|country=Spain) where:year>1900 limit:10")
+        .collect();
+```
+
+You can apply the same filters to the children of a subject or to a list of subjects:
+
+```java
+List<Subject> departments = museum.children().filter("type:department").collect();
+List<Subject> towers = SubjectQuery.from(buildings).filter("name:contains:tower").collect();
+```
+
+Use `where:city=` to find subjects with no city and `where:city=empty` to match the word "empty". Parentheses group alternatives. To match the literal value `X(Y)`, use `where:code=X\(Y\)`. The unescaped expression `where:code=X(Y)` returns no results.
+
+When a value contains spaces or operators such as `,`, `&` or `|`, use `SubjectQuery.escape()` or pass the value directly to `equals()`. The following queries are equivalent:
+
+```java
+store.query("where:city=" + SubjectQuery.escape("Las Palmas")).collect();
+store.query().where("city").equals("Las Palmas").collect();
+```
 
 ### Tracking historical data
 

@@ -31,6 +31,30 @@ public class SubjectStore_ {
 	}
 
 	@Test
+	public void should_preserve_updates_when_sealing_during_a_journal_batch() throws IOException {
+		File index = File.createTempFile("index", ".triples");
+		File journal = new File(index.getAbsolutePath() + ".journal");
+		try {
+			SubjectStore store = new SubjectStore(index);
+			try (var batch = store.openJournalBatch()) {
+				Subject building = store.create("alhambra", "building");
+				building.update().set("city", "Granada");
+				store.seal();
+				assertThat(journal.exists()).isFalse();
+				building.update().set("country", "Spain");
+			}
+			assertThat(journal.exists()).isTrue();
+			Subject building = new SubjectStore(index).open("alhambra", "building");
+			assertThat(building.get("city")).isEqualTo("Granada");
+			assertThat(building.get("country")).isEqualTo("Spain");
+		}
+		finally {
+			index.delete();
+			journal.delete();
+		}
+	}
+
+	@Test
 	public void should_create_and_persist_subjects_with_hierarchy_and_history() throws IOException {
 		File index = new File("index.triples");
 		File journal = new File(index.getAbsolutePath() + ".journal");
@@ -123,6 +147,8 @@ public class SubjectStore_ {
 		assertThat(store.query("type:building").collect().size()).isEqualTo(3);
 		assertThat(store.query("type:building	 where:country=Spain").collect().size()).isEqualTo(1);
 		assertThat(store.query("type:building where:continent=Asia").collect().size()).isEqualTo(2);
+		assertThat(store.query("type:building where:year>=1500 order:year?num&desc offset:1 limit:1").collect())
+				.containsOnly(store.open("taj_mahal", "building"));
 		assertThat(store.query("type:building root").size()).isEqualTo(3);
 		assertThat(store.query("type:detail root").isRoot().size()).isEqualTo(0);
 		assertThat(store.query("type:detail").collect().size()).isEqualTo(6);

@@ -5,6 +5,7 @@ import org.junit.Test;
 import systems.intino.datamarts.subjectstore.model.Journal;
 import systems.intino.datamarts.subjectstore.model.Term;
 import systems.intino.datamarts.subjectstore.SubjectIndex;
+import systems.intino.datamarts.subjectstore.SubjectQuery;
 import systems.intino.datamarts.subjectstore.model.Subject;
 
 import java.io.*;
@@ -18,6 +19,51 @@ import static systems.intino.datamarts.subjectstore.SubjectQuery.OrderType.*;
 
 @SuppressWarnings("NewClassNamingConvention")
 public class SubjectIndex_ {
+
+	@Test
+	public void should_require_escaped_parentheses_and_distinguish_missing_attributes() throws IOException {
+		SubjectIndex index = new SubjectIndex(tempFile());
+		Subject first = index.create("11", "o");
+		Subject second = index.create("12", "o");
+		Subject third = index.create("13", "o");
+		first.update().set("name", "X(Y)");
+		second.update().set("name", "empty");
+		third.update().set("city", "Paris");
+		assertThat(index.query("where:name=X(Y)").collect()).isEmpty();
+		assertThat(index.query("where:name=" + SubjectQuery.escape("X(Y)")).collect()).containsOnly(first);
+		assertThat(index.query("where:(name=X\\(Y\\)|city=Paris)").collect()).containsOnly(first, third);
+		assertThat(index.query("where:name=").collect()).containsOnly(third);
+		assertThat(index.query("where:name!=").collect()).containsOnly(first, second);
+		assertThat(index.query("where:name=empty").collect()).containsOnly(second);
+	}
+
+	@Test
+	public void should_reflect_term_and_link_changes_when_reusing_a_query() throws IOException {
+		SubjectIndex index = new SubjectIndex(tempFile());
+		Subject first = index.create("11", "o");
+		Subject second = index.create("12", "o");
+		SubjectQuery query = index.query().where("name").equals("jose");
+		assertThat(query.isEmpty()).isTrue();
+		first.update().set("name", "Jose");
+		assertThat(query.collect()).containsOnly(first);
+		second.update().set("name", "Jose");
+		first.update().del("name");
+		assertThat(query.collect()).containsOnly(second);
+		second.update().del("name");
+		assertThat(query.first().isNull()).isTrue();
+	}
+
+	@Test
+	public void should_select_only_descendants_of_the_given_subject() throws IOException {
+		SubjectIndex index = new SubjectIndex(tempFile());
+		Subject parent = index.create("p", "r");
+		Subject child = parent.create("a", "t");
+		Subject grandchild = child.create("b", "t");
+		Subject other = index.create("p", "rx").create("c", "t");
+		assertThat(index.query("in:p.r").collect()).containsOnly(child);
+		assertThat(index.query("under:p.r").collect()).containsOnly(child, grandchild);
+		assertThat(other.isUnderOf(parent)).isFalse();
+	}
 
 	@Test
 	public void should_create_and_rename_subject_and_preserve_terms_across_sessions() throws IOException {

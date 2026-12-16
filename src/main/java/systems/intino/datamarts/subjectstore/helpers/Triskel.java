@@ -62,6 +62,13 @@ public class Triskel {
 		return false;
 	}
 
+	public void addVerticalItems(int col, BitSet target) {
+		int j = lsb(col);
+		for (Entry entry : blockPool.vertical(msb(col)))
+			for (int i = 0; i < 8; i++)
+				if (entry.get(i, j)) target.set((entry.row() << 3) + i);
+	}
+
 	public List<Integer> verticalItemsIn(int col) {
 		int j = lsb(col);
 		List<Integer> result = new ArrayList<>();

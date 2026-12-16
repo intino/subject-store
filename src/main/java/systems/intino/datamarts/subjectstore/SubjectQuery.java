@@ -1,17 +1,39 @@
 package systems.intino.datamarts.subjectstore;
 
 import systems.intino.datamarts.subjectstore.helpers.PatternFactory;
+import systems.intino.datamarts.subjectstore.helpers.SubjectQueryParser;
 import systems.intino.datamarts.subjectstore.model.Subject;
 
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static java.lang.Double.parseDouble;
 
 public interface SubjectQuery {
 	SubjectQuery Empty = emptyQuery();
+
+	static String escape(String literal) {
+		return SubjectQueryParser.escape(literal);
+	}
+
+	static SubjectQuery from(List<Subject> subjects) {
+		return deferred(() -> subjects);
+	}
+
+	static SubjectQuery deferred(Supplier<List<Subject>> subjects) {
+		return SubjectQueryEngine.from(subjects);
+	}
+
+	default SubjectQuery isAnyType(String... types) {
+		if (types.length == 1) return isType(types[0]);
+		throw new UnsupportedOperationException();
+	}
+	default SubjectQuery filter(String text) { throw new UnsupportedOperationException(); }
+	default SubjectQuery limit(int value) { throw new UnsupportedOperationException(); }
+	default SubjectQuery offset(int value) { throw new UnsupportedOperationException(); }
 
 	int size();
 	boolean isEmpty();
@@ -50,10 +72,20 @@ public interface SubjectQuery {
 
 	AttributeFilter where(String tag);
 
-
 	interface AttributeFilter {
+		default SubjectQuery notEquals(String value) { throw new UnsupportedOperationException(); }
+		default SubjectQuery in(String... values) { throw new UnsupportedOperationException(); }
+		default SubjectQuery notIn(String... values) { throw new UnsupportedOperationException(); }
+		default SubjectQuery allOf(String... values) { throw new UnsupportedOperationException(); }
+		default SubjectQuery isEmpty() { throw new UnsupportedOperationException(); }
+		default SubjectQuery isNotEmpty() { throw new UnsupportedOperationException(); }
+		default SubjectQuery greaterThan(Number n) { throw new UnsupportedOperationException(); }
+		default SubjectQuery greaterOrEqual(Number n) { throw new UnsupportedOperationException(); }
+		default SubjectQuery lessThan(Number n) { throw new UnsupportedOperationException(); }
+		default SubjectQuery lessOrEqual(Number n) { throw new UnsupportedOperationException(); }
+
 		default SubjectQuery equals(String value) {
-			return satisfy(v -> v.equalsIgnoreCase(value));
+			return satisfy(SubjectQueryEngine.equalTo(value));
 		}
 		default SubjectQuery contains(String... values) {
 			return satisfy(v -> Arrays.stream(values).allMatch(v::contains));
@@ -69,7 +101,10 @@ public interface SubjectQuery {
 
 	static SubjectQuery emptyQuery() {
 		return new SubjectQuery() {
-			private final SubjectQuery This = this;
+			public SubjectQuery isAnyType(String... types) { return this; }
+			public SubjectQuery filter(String text) { return this; }
+			public SubjectQuery limit(int value) { return this; }
+			public SubjectQuery offset(int value) { return this; }
 			@Override
 			public int size() {
 				return 0;
@@ -122,7 +157,7 @@ public interface SubjectQuery {
 
 			@Override
 			public AttributeFilter where(String tag) {
-				return predicate -> This;
+				return SubjectQueryEngine.emptyFilter(this);
 			}
 
 			@Override
@@ -145,6 +180,7 @@ public interface SubjectQuery {
 
 	class Sorting {
 		private final List<Sort> sorts = new ArrayList<>();
+
 		public void add(String tag, Comparator<String> comparator) {
 			sorts.add(new Sort(tag, comparator));
 		}

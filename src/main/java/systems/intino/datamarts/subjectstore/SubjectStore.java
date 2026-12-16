@@ -8,6 +8,7 @@ import systems.intino.datamarts.subjectstore.model.Triples;
 import systems.intino.datamarts.subjectstore.model.journals.FileJournal;
 
 import java.io.*;
+import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.SQLException;
 
@@ -60,11 +61,22 @@ public class SubjectStore {
 		return historyOf(new Subject(identifier, index.context()));
 	}
 
-	@SuppressWarnings("ResultOfMethodCallIgnored")
+	public Journal.Batch openJournalBatch() {
+		return index.openJournalBatch();
+	}
+
 	public void seal() throws IOException {
+		FileJournal journal = index.journal();
+		synchronized (journal) {
+			journal.closeStream();
+			dumpIndex();
+			Files.deleteIfExists(journalFile().toPath());
+		}
+	}
+
+	private void dumpIndex() throws IOException {
 		try (OutputStream os = new BufferedOutputStream(new FileOutputStream(indexFile))) {
 			index.dump(os);
-			journalFile().delete();
 		}
 	}
 
@@ -122,7 +134,8 @@ public class SubjectStore {
 	}
 
 	public void close() throws Exception {
-		if(connection != null && !connection.isClosed())
-			connection.close();
+		try (Connection history = connection) {
+			index.journal().close();
+		}
 	}
 }

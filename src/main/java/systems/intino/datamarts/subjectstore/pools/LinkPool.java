@@ -2,6 +2,7 @@ package systems.intino.datamarts.subjectstore.pools;
 
 import systems.intino.datamarts.subjectstore.helpers.Triskel;
 
+import java.util.BitSet;
 import java.util.Iterator;
 import java.util.List;
 
@@ -38,6 +39,10 @@ public class LinkPool {
 
 	public boolean termIsUsed(int term) {
 		return triskel.isColActive(term);
+	}
+
+	public void addSubjectsWith(int term, BitSet target) {
+		triskel.addVerticalItems(term, target);
 	}
 
 	public List<Integer> subjectsWith(int term) {

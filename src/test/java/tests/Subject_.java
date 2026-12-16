@@ -1,6 +1,7 @@
 package tests;
 
 import org.junit.Test;
+import systems.intino.datamarts.subjectstore.SubjectQuery;
 import systems.intino.datamarts.subjectstore.model.Subject;
 
 import java.io.ByteArrayOutputStream;
@@ -24,6 +25,16 @@ public class Subject_ {
 		assertThat(subject.parent().open("english.b","release")).isEqualTo(subject);
 		assertThat(subject.isChildOf(subject.parent())).isTrue();
 		assertThat(subject.isUnderOf(subject.parent())).isTrue();
+	}
+
+	@Test
+	public void should_read_children_each_time_the_query_is_executed() {
+		Subject parent = Subject.of("parent", "model");
+		SubjectQuery children = parent.children();
+		Subject first = parent.create("first", "release");
+		assertThat(children.collect()).containsExactly(first);
+		Subject second = parent.create("second", "release");
+		assertThat(children.collect()).containsExactly(first, second);
 	}
 
 	@Test

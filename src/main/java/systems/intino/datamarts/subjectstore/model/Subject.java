@@ -3,7 +3,6 @@ package systems.intino.datamarts.subjectstore.model;
 import systems.intino.datamarts.subjectstore.SubjectQuery;
 
 import java.util.*;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -94,7 +93,8 @@ public record Subject(String identifier, Context context) {
 	}
 
 	public boolean isUnderOf(String identifier) {
-		return parentIdentifier().startsWith(identifier);
+		return identifier.isEmpty() || (this.identifier.startsWith(identifier)
+				&& this.identifier.startsWith("/", identifier.length()));
 	}
 
 	public Subject parent() {
@@ -111,7 +111,7 @@ public record Subject(String identifier, Context context) {
 	}
 
 	public SubjectQuery children() {
-		return query();
+		return context.queryChildren(this);
 	}
 
 	public String get(String tag) {
@@ -173,113 +173,6 @@ public record Subject(String identifier, Context context) {
 		return context.update(this);
 	}
 
-	private SubjectQuery query() {
-		return new SubjectQuery() {
-			private final SubjectQuery This = this;
-			private final List<Predicate<Subject>> conditions = new ArrayList<>();
-			private final Sorting sorting = new Sorting();
-
-			@Override
-			public int size() {
-				return (int) subjects().count();
-			}
-
-			@Override
-			public boolean isEmpty() {
-				return subjects().findAny().isEmpty();
-			}
-
-			@Override
-			public Subject first() {
-				return subjects().findFirst().orElse(null);
-			}
-
-
-			@Override
-			public Stream<Subject> stream() {
-				return subjects().sorted(sorting::sort);
-			}
-
-			@Override
-			public List<Subject> collect() {
-				return subjects().toList();
-			}
-
-			@Override
-			public SubjectQuery nameStartsWith(String value) {
-				conditions.add(s->s.name().startsWith(value));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery nameContains(String value) {
-				conditions.add(s->s.name().contains(value));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery nameEndsWith(String value) {
-				conditions.add(s->s.name().endsWith(value));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isType(String type) {
-				conditions.add(s-> s.is(type));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isRoot() {
-				conditions.add(Subject::isRoot);
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isChildOf(String identifier) {
-				conditions.add(s -> s.isChildOf(identifier));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery isUnderOf(String identifier) {
-				conditions.add(s -> s.isUnderOf(identifier));
-				return this;
-			}
-
-			@Override
-			public SubjectQuery orderBy(String tag, Comparator<String> comparator) {
-				sorting.add(tag, comparator);
-				return this;
-			}
-
-			@Override
-			public AttributeFilter where(String tag) {
-				return predicate -> where(tag, predicate);
-			}
-
-			private SubjectQuery where(String tag, Predicate<String> predicate) {
-				conditions.add(s->s.terms().stream().anyMatch(t-> t.is(tag) && predicate.test(t.value())));
-				return This;
-			}
-
-			private Stream<Subject> subjects() {
-				return subjectsWith(conditions());
-			}
-
-			private Stream<Subject> subjectsWith(Predicate<Subject> conditions) {
-				return context.children(Subject.this)
-						.stream()
-						.filter(conditions);
-			}
-
-			private Predicate<Subject> conditions() {
-				return conditions.stream().reduce(x -> true, Predicate::and);
-			}
-
-		};
-	}
-
 	private String path() {
 		return isRoot() ? "" : parentIdentifier() + "/";
 	}
@@ -311,6 +204,10 @@ public record Subject(String identifier, Context context) {
 
 	public interface Context {
 		Context Null = nullContext();
+
+		default SubjectQuery queryChildren(Subject subject) {
+			return SubjectQuery.deferred(() -> children(subject));
+		}
 
 		List<Subject> children(Subject subject);
 
